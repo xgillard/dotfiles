@@ -24,7 +24,6 @@ paths:
 - **PascalCase** for classes.
 - Use intention-revealing names; avoid abbreviations that obscure meaning.
 - Keep functions explicit and focused on one responsibility.
-- Prefer pure functions (no hidden I/O or global state) wherever possible.
 - Avoid deep nesting; use early returns.
 - Keep the codebase lean: within the scope of your change (the files and functions you touch), remove dead code, avoid duplication, and do not introduce complexity that does not earn its place. Do not delete or refactor code outside that scope; report it instead.
 
@@ -90,10 +89,10 @@ Exposing a tool to an LLM or an agent is a special kind of boundary — the mirr
 
 ## Dependency Injection & Architecture
 
-- Do not hard-code dependencies that perform I/O (network clients, file access). Inject them.
 - Depend on **`typing.Protocol`** interfaces rather than concrete implementations ("goose typing") to keep modules loosely coupled while remaining fully type-checked.
 - Type injected dependencies by their protocol, so tests can pass simple fakes without inheritance.
 - Organize modules **by domain**, not only by technical layer.
+- Top-level functions are appropriate for stateless behavior. Do not introduce a class solely to reduce the number of top-level functions; use one when related state, invariants, or lifecycle need an explicit owner.
 
 ## DataFrames & Numerics
 

@@ -24,6 +24,14 @@ applyTo: "**/*"
   - *Autonomous mode* (no human reviewer available): write the spec and implement in draft on the branch with explicit `ASSUMPTION:` entries; spec and code are reviewed together in the MR.
 - If implementation shows the spec is wrong or incomplete: fix the spec first (escalation rule applies), then the code. Canonical specs are updated in the same change.
 
+## Maintainable architecture
+
+- Optimize for long-term maintainability: keep modules cohesive, responsibilities clear, interfaces narrow, and coupling low.
+- Make dependencies explicit. Inject side-effecting services at system boundaries rather than hard-coding them or locating them through shared global state.
+- Prefer pure functions for deterministic logic where practical; isolate I/O and mutable state behind explicit boundaries.
+- Prefer composition over inheritance. Use inheritance when substitutability and shared behavior are genuine, not just to reuse implementation.
+- Avoid shared mutable global state. Immutable constants are fine; runtime state should have an explicit owner and lifecycle.
+
 ### Change matrix
 
 | Change type | Spec artifact | Validation | Flag |

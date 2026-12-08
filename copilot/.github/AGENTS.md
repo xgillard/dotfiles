@@ -9,6 +9,15 @@ LumiAssist is the customer-facing conversational assistant of **Luminus** (one o
 - **Framework**: LumiAssist and its sub-agents are built with **bee-havior**, Luminus's internal layer on top of the **OpenAI Agents SDK**.
 - **Tooling**: Python managed with `uv`, OpenSpec for specs, Quarto (`docs/`) for as-built documentation, GitLab CI (`.gitlab/`), and `just` for project recipes (`docs-build`, `bump`).
 
+## Product goals & agent responsibilities
+
+LumiAssist should be a **reliable and pleasant-to-use AI assistant**. Keep the conversation as natural as possible without sacrificing predictable behavior:
+
+- Put deterministic business rules, decisions, state transitions, and execution flow in application code and workflows—not solely in the agent prompt. These behaviors must be testable and consistent.
+- The LLM's role is to communicate naturally with the user, interpret requests, and route them to the appropriate workflows or sub-agents. Workflows own the deterministic reasoning and guide execution.
+- Use conversation and application state to avoid asking for information the user has already provided. Ask only when required information is genuinely missing or ambiguous; do not make the user repeat themselves.
+- Use prompts to shape tone and conversational behavior, not as the only enforcement mechanism for business rules or workflow state.
+
 ## How we work
 
 Read the authoritative standards before changing code, specs, or tests (if you cannot load them due to context limits, say so rather than guessing):
