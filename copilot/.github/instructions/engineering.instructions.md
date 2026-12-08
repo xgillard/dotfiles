@@ -38,10 +38,12 @@ applyTo: "**/*"
 |---|---|---|---|
 | New feature | Delta spec (ADDED) | User approval before code (peer review if high-impact) | Required if user-visible, or written justification |
 | Behavior change | Delta spec (MODIFIED / REMOVED) | User approval before code (peer review if high-impact) | Required if user-visible |
+| Customer-facing prompt, tool-docstring, or runtime agent-instruction change | Delta spec (MODIFIED / REMOVED) | User approval before change (peer review if high-impact) | Required; gate the user-visible behavior |
 | Bugfix | Delta spec restating the violated (or missing) requirement; regression test | With the code | No |
 | Refactor (no behavior change) | None: state "no behavior change"; existing tests pass unmodified | With the code | No |
 | Docs / chore | None | With the code | No |
 
+- Changes to LLM-facing text that can alter customer-visible behavior are behavior changes, not docs/chores, even when no executable code changes.
 - A refactor that requires editing a test is a behavior change: reclassify it. A change spanning several rows is split, or the strictest row applies.
 - **Brownfield**: if the touched area has no spec, draft a **baseline spec** of its current observable behavior (touched area only; mark doubtful points `OBSERVED (unconfirmed)`) **together with the delta spec in one pass**, and get both validated in a single review before implementing.
 
