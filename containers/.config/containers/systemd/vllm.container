@@ -22,7 +22,7 @@ Exec=--model /models/google/gemma-3-1b-it \
 Restart=no
 TimeoutStartSec=600
 
-[Install]
+#[Install]
 # si un jour on fait systemctl --user enable vllm.service,
 # ca permettrait de démarrer le service à chaque login.
-WantedBy=default.target
+#WantedBy=default.target
