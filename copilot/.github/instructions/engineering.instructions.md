@@ -1,97 +1,67 @@
 ---
-description: Engineering standards for this project — spec-driven development, feature gating, testing and validation. The spec workflow itself (propose → apply → archive) is provided by OpenSpec; this file defines the standards those artifacts must meet.
-applyTo: **/*
+description: Non-negotiable engineering rules — spec-driven development, escalation, feature gating, test integrity.
+applyTo: "**/*"
+# No `paths:` on purpose: Claude Code loads a rule without `paths` unconditionally (= always on, like applyTo "**/*").
 ---
+
+> **Mandatory:** before starting any change that touches code, specs or tests, load the `engineering` skill and follow its checklist (Before → During → After). Never declare a task finished without running its verification scripts. If you cannot load the skill, say so instead of relying on memory.
+
+## Escalation and autonomy
+
+- **Interactive (default)**: when a spec is ambiguous, incomplete, or contradicts the request, **stop and ask**. Do not implement on a guess.
+- **Autonomous** (only when the user explicitly says so): proceed on an assumption, but write it in the spec (`## Assumptions`, `ASSUMPTION: <statement> — <reason>`) and list it in the final report under "Assumptions to validate".
+- Missing rationale is never invented: interactive → ask; autonomous → write `TODO(why): <question>` in the doc/spec and list it in the final report.
 
 ## Specs
 
-- Developers must explicitly prepare a clear specification for each feature **before** implementation starts.
-- The specification must describe **WHAT** must be done and **WHY** it must be done. The WHY must trace back to an explicit requirement, user story, or business constraint.
-- **Spec completeness criterion**: the specification is considered complete when a developer who did not write it could reimplement the feature and obtain identical observable behavior (same outputs, errors, and state transitions for the same inputs). At minimum, every spec must define:
-  - Inputs, outputs, and types/domains involved;
-  - Initial state and preconditions;
-  - Error cases and expected failure behavior;
-  - Side effects and state transitions;
-  - Explicit invariants that must always hold (these feed property-based tests);
-  - The feature gating decision (see Feature Gating below).
-- **Workflow and file layout are owned by OpenSpec** (`openspec/specs/`, `openspec/changes/`, delta specs, propose → apply → archive). Use the OpenSpec skills for creating, updating, and archiving specs; do not maintain a parallel `/specs/` tree. This file defines the standards those artifacts must satisfy, not their mechanics.
-- **Spec review**: a spec must be peer-reviewed before implementation begins. Implementation may not start on an unreviewed spec.
+- The spec is the durable asset; code is derived from it. **Every change starts from the spec**, at a depth proportional to its type. Code follows the spec, never the reverse.
+- A spec states **WHAT** and **WHY** (traced to a requirement, user story or business constraint). It is complete when someone who did not write it could reimplement the feature with identical observable behavior: inputs/outputs/types, preconditions, error cases, side effects and state transitions, invariants, and the feature-gating decision.
+- Each requirement has a stable id, written in its heading: `### Requirement: [REQ-ORDERS-012] ...` (domain may contain hyphens, e.g. `REQ-USER-AUTH-001`).
+- Workflow and layout are owned by **OpenSpec** (`openspec/specs/`, `openspec/changes/`, propose → apply → archive, via the `openspec` CLI or agent slash commands when available). No parallel specs tree.
+- **Spec validation is proportional to impact** (avoid blocking day-to-day work on asynchronous review):
+  - *Standard feature / behavior change*: the **user driving the session** approves the proposal/delta before implementation (a quick "go" suffices).
+  - *High-impact change* (new architecture, public API/schema contract change, security, or cross-module impact): require **peer / tech-lead review** before implementation.
+  - *Autonomous mode* (no human reviewer available): write the spec and implement in draft on the branch with explicit `ASSUMPTION:` entries; spec and code are reviewed together in the MR.
+- If implementation shows the spec is wrong or incomplete: fix the spec first (escalation rule applies), then the code. Canonical specs are updated in the same change.
 
-### Feature Gating
+### Change matrix
 
-- **Every new feature is gated by default.** A feature ships behind a feature flag; releasing behavior is a configuration change, not a deployment.
-- **The spec must make the gating decision explicit.** For every feature, the spec must state either:
-  - The feature flag that will gate it (named, with its default state and rollout/cleanup expectations), **or**
-  - An explicit justification of why no flag is needed. Absence of a decision in the spec is a gap that triggers a spec revision (same rule as any under-specified behavior).
-- If a flag is required but not defined in the spec, the implementer must ask for it — request the flag name and intended semantics from the spec owner, then record the decision in the spec before proceeding. The flag is not invented ad hoc at implementation time.
-- **Gate coverage must be total.** The flag must enable/disable **all** new development belonging to the feature: new code paths, changed behaviors, new endpoints, schema/data changes with a runtime effect, and background jobs. Partial gating (some paths live while the flag is off) is a defect.
-- Flag behavior is part of the spec and therefore part of testing: with the flag off, existing behavior must be unchanged (a prime property-based invariant — typically: old-behavior properties hold unchanged); with the flag on, the feature's properties hold.
+| Change type | Spec artifact | Validation | Flag |
+|---|---|---|---|
+| New feature | Delta spec (ADDED) | User approval before code (peer review if high-impact) | Required if user-visible, or written justification |
+| Behavior change | Delta spec (MODIFIED / REMOVED) | User approval before code (peer review if high-impact) | Required if user-visible |
+| Bugfix | Delta spec restating the violated (or missing) requirement; regression test | With the code | No |
+| Refactor (no behavior change) | None: state "no behavior change"; existing tests pass unmodified | With the code | No |
+| Docs / chore | None | With the code | No |
 
-### Spec drift
+- A refactor that requires editing a test is a behavior change: reclassify it. A change spanning several rows is split, or the strictest row applies.
+- **Brownfield**: if the touched area has no spec, draft a **baseline spec** of its current observable behavior (touched area only; mark doubtful points `OBSERVED (unconfirmed)`) **together with the delta spec in one pass**, and get both validated in a single review before implementing.
 
-- Any change to an existing feature's behavior starts with a delta spec describing WHAT changes and WHY. Code follows the delta spec, never the reverse.
-- If implementation reveals that the spec was wrong or incomplete, fix the spec first, then the code. A merged feature whose spec no longer matches its behavior is a defect.
-- When a change is applied, the canonical spec is updated in the same change (no long-lived "check the deltas" archaeology).
+## Feature gating
 
----
+- Applies to user-visible features and flagged behavior changes — not to refactors, bugfixes, docs, chores, internal developer tooling, or unexposed scaffolding.
+- **Every user-visible new feature is gated by default**; releasing is a configuration change, not a deployment.
+- The spec states either the flag (name, default state, rollout and cleanup expectations) **or** a written justification for having none. A missing decision is a spec gap.
+- If a flag is required but undefined: **ask** for its name and semantics, record it in the spec, then proceed. Never invent a flag ad hoc.
+- **Gate coverage is total**: the flag enables/disables *all* new development (code paths, changed behaviors, endpoints, runtime-effective schema/data changes, background jobs). Partial gating is a defect.
+- Flag off ⇒ pre-existing behavior unchanged; flag on ⇒ the feature's properties hold. Both are tested.
 
-### Tests
+## Tests (principles)
 
-- The implementation must be validated against the specification using tests.
-- **Tests start from the principles that govern behavior.** The specification expresses behavior as rules and invariants; tests exist to validate those rules. The primary vehicle for this is **property-based testing**: in Python projects, use `hypothesis`.
-  - Every behavioral rule or invariant stated in the spec must be captured as at least one property test that states the rule in plain language (docstring or comment) and references its requirement identifier in its name (e.g. `prop_[requirement-id]_[rule]`). Properties are the traceability anchor to the specification.
-  - **An under-specified behavior is a spec defect, not a test problem.** If a test author cannot write a property because the spec leaves a genuine degree of freedom, this must be flagged and **triggers a revision of the spec** — the spec is not clear enough to regenerate the feature from (see completeness criterion above). Interim property tests may constrain the behavior as far as the rule allows, but the gap must be resolved in the spec, not absorbed by an example test or by ad-hoc test-side decisions.
-- **Non-fuzzed, explicit example tests are the exception, not the rule.** They are permitted only where a property cannot faithfully express the required behavior, typically:
-  - Exact-value expectations (specific error messages, serialized formats, regulatory or contractual fixtures);
-  - Pinned falsifying examples regenerated by `hypothesis` (via `@example`), for regression documentation;
-  - A minimal set of illustrative cases to aid human comprehension.
-  - Each such example test must carry a one-line comment stating why a property was not suitable.
-- Tests must integrate with CI/CD pipelines: they run automatically on every change affecting the tested scope, and locally with a single documented command.
-- Tests must be maintainable and readable, clearly reflecting the specification they validate.
-- A failing test must produce a clear, informative message indicating which property or requirement failed and what the observed vs. expected behavior was. Hypothesis falsifying examples must be preserved (e.g. via `@example`) so failures remain reproducible.
-- **Coverage rule**: "critical path" means — every rule and invariant of the spec, every error branch defined in the spec, and every `if`/`match` arm on input validation. Coverage is measured with `coverage.py` (branch mode); the target is 100% on spec-defined behavior. Gaps are permitted only for unreachable-by-design code and must be annotated with `# pragma: no cover` plus a one-line justification.
+- Tests validate the spec. **Property-based testing (`hypothesis`) is the primary vehicle for domain logic, invariants, rules, and data transformations**; each such rule has at least one property test named `test_prop_req_<domain>_<number>_<rule>` (hyphens in `<domain>` become underscores, e.g. `REQ-USER-AUTH-001` → `test_prop_req_user_auth_001_<rule>`).
+- Example-based, contract, or integration tests are used for plumbing, I/O boundaries, external service/LLM orchestration, exact-value fixtures, or illustrative cases where a property does not add value. They carry a one-line comment on or inside the test function: `# covers: REQ-X-NNN — <why>`.
+- Never write vacuous property tests (e.g. `@given(st.just(...))`) merely to satisfy naming checks — either write a genuine property or use an example/integration test with `# covers:`.
+- **Under-specified behavior is a spec defect, not a test problem**: fix the spec (escalation rule), do not absorb the gap in an example test.
+- Coverage, traceability and mutation rules: see the skill.
 
-### Test Integrity
+## Test integrity
 
-- **Never weaken, skip, loosen, or delete a test in order to make an implementation pass.** The tests encode the specification; it is the implementation that bends, not the tests. A "green at all costs" diff is a defect, not a fix.
-- A failing test has exactly three legitimate resolutions, tried in this order:
-  1. **Fix the implementation** — the default case.
-  2. **Revise the spec** — when the test faithfully encodes the spec but the spec itself is wrong. Do it spec-first (delta spec, peer review), and land the spec change, the updated tests, and the code in the same merge request.
-  3. **Fix a demonstrably defective test** — only when the test contradicts the (unchanged) spec or asserts behavior the spec never defined. The MR must quote the spec passage proving the defect.
-- Weakening includes, without limitation:
-  - narrowing a `hypothesis` strategy or shrinking its generated bounds;
-  - deleting a pinned falsifying `@example`;
-  - asserting less precise or less constrained values;
-  - removing an error branch or relaxing an exception assertion;
-  - wrapping assertions in conditionals or try/except that swallow failures;
-  - adding `skip`/`skipif`/`xfail` to make CI green;
-  - reducing branch coverage below the target;
-  - loosening a mock or fake so a weaker contract passes.
-- **`xfail` masks nothing**: an `xfail`/`skip` applied to a real, current failure is forbidden. Any skip requires a linked ticket and an expiry expectation.
-- A flaky test is **fixed** — deterministic boundaries, seeded strategies, injected clock/fakes — not deleted or perpetually skipped. A genuinely environmental flake may be quarantined with a written justification and a linked fix ticket.
-- Mutation testing reinforces this rule: silencing a mutant by deleting or weakening the test that killed it counts as a surviving, unjustified mutant.
-- Violations of this section are **review blockers**. Reviewers must reject diffs that trade test strength for a green pipeline, even under deadline or CI-pressure; if the pressure is real, escalate by raising the flag of a broken invariant, not by lowering the bar.
+- **Never weaken, skip, loosen or delete a test to make an implementation pass.** The implementation bends, not the tests.
+- A failing test has exactly three legitimate resolutions, in this order: (1) fix the implementation; (2) revise the spec, spec-first, landing spec + tests + code together; (3) fix a demonstrably defective test, quoting the spec passage that proves the defect.
+- Weakening includes: narrowing a strategy or its bounds, deleting a pinned `@example`, asserting less, removing an error branch or relaxing an exception assertion, swallowing failures in conditionals/try-except, adding `skip`/`skipif`/`xfail`, lowering coverage, loosening a mock/fake.
+- Flaky tests are fixed (deterministic boundaries, seeded strategies, injected clock/fakes), not deleted or perpetually skipped.
+- Violations are review blockers, even under deadline pressure.
 
----
+## Definition of Done (summary)
 
-### Mutation Testing
-
-- Test effectiveness must be evaluated using mutation testing. In Python, use `mutmut`.
-- **Scope**: mutation testing applies to code implementing spec-defined behavior (domain logic). It does not apply to test files themselves, glue/bootstrap code, or configuration.
-- **Threshold**: all mutants in the mutated scope must be killed, except mutants annotated as equivalent with a documented justification.
-- Mutation testing runs on every PR that adds or modifies tests for a module, or modifies that module's domain logic. It runs as a non-blocking CI job (advisory only): failures surface as review comments, not red builds.
-- `mutmut` configuration (paths to mutate, exclusions) lives in the repository config and is committed, so results are reproducible locally and in CI.
-
----
-
-### Definition of Done
-
-A feature is done when, in order:
-
-1. The OpenSpec change (proposal + delta specs) has been created via the OpenSpec workflow and peer-reviewed;
-2. The change is applied (`/openspec-apply`) — implementation matches the spec, deviations were resolved spec-first;
-3. All property-based and exception-level example tests pass, including hypothesis regressions from prior runs;
-4. Flag coverage is total: with the flag off, pre-existing behavior is unchanged; with the flag on, all spec'd behavior is active. Verified by tests, not by inspection;
-5. Branch coverage target is met on spec-defined behavior, with justified exceptions only;
-6. Mutation testing on the touched domain logic shows no surviving unjustified mutants;
-7. The CI pipeline is green (tests blocking, mutation advisory) and the change is archived (`/openspec-archive`).
+Spec reviewed and applied → tests pass → flag coverage total → coverage and traceability checks pass → mutation run on touched domain logic clean (or justified) → CI green → change archived. The exact checklist and the verification scripts are in the skill.

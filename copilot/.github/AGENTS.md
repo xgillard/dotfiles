@@ -1,92 +1,144 @@
-# Agents Guidelines — LumiAssist
+# LumiAssist — Agent Guide
 
-This file is the entry point for any coding agent working in this repository. It lists the standards that apply and owns the repo workflow rules (docs, tests, dependencies, commits, versioning) that exist nowhere else.
+LumiAssist is the customer-facing conversational assistant of **Luminus** (one of Belgium's largest energy suppliers). Because customers interact with it directly, behavioral reliability, accuracy, and tone directly affect the brand — treat regressions, silent failures, and sloppy edge cases as high severity.
 
-## Standards — read the source files, not copies
+## Architecture & stack
 
-All engineering and Python standards live in dedicated instruction files, applied automatically by the harness. This file does **not** duplicate them; when in doubt, the instruction file is authoritative.
+- **Runtime**: AWS Lambda executing a Docker container that serves a **FastAPI** application.
+- **Agent layer**: FastAPI exposes the main LumiAssist orchestrator agent, which delegates to specialized conversational sub-agents.
+- **Framework**: LumiAssist and its sub-agents are built with **bee-havior**, Luminus's internal layer on top of the **OpenAI Agents SDK**.
+- **Tooling**: Python managed with `uv`, OpenSpec for specs, Quarto (`docs/`) for as-built documentation, GitLab CI (`.gitlab/`), and `just` for project recipes (`docs-build`, `bump`).
 
-- [`engineering.instructions.md`](engineering.instructions.md) — applies to everything (`applyTo: **/*`). Spec-driven development: spec completeness and peer review, feature gating (every feature behind a flag, total gate coverage), property-based testing with `hypothesis`, **test integrity** (never weaken or delete a test to make an implementation pass), mutation testing with `mutmut`, branch coverage targets, and the Definition of Done.
-- [`python.instructions.md`](python.instructions.md) — applies to all Python files (`applyTo: **/*.py`). Typing-first style, Pydantic validation at the boundaries (incl. LLM tool input/output models), pydantic-settings configuration, Protocol-based dependency injection, Polars preference, Google-style docstrings, and tooling (ruff, mypy, pytest).
-- [`validation.instructions.md`](validation.instructions.md) — validation practices; largely superseded by `engineering.instructions.md`, kept for traceability.
+## How we work
 
-Before writing or reviewing code, an agent must have read the relevant instruction file. If an agent cannot read them (e.g. context limits), it must say so rather than rely on memory.
+Read the authoritative standards before changing code, specs, or tests (if you cannot load them due to context limits, say so rather than guessing):
 
-Drift rule: if this file and an instruction file ever disagree, that is a defect — fix one of them in the same merge request. Never resolve the conflict by picking a side silently.
+- `engineering.instructions.md` — always applied: spec-driven workflow, escalation (interactive vs. autonomous), feature gating, test integrity.
+- `python.instructions.md` — Python rules (`**/*.py`): typing-first, Pydantic at boundaries (incl. LLM tool I/O), `pydantic-settings`, Protocol-based DI, Polars, Google-style docstrings, `ruff` / `ty` / `pytest`.
+- **Skill `.agents/skills/engineering/`** — load for **every** code, spec, or test change (Before / During / After checklist, coverage & mutation standards, verification scripts).
+
+Drift rule: if this file, an instruction file, or the skill disagree, fix the conflict in the same merge request — never pick a side silently.
 
 ---
 
-## Testing
+## Environment setup
 
-- Use **pytest** for all tests; property tests with `hypothesis` per `engineering.instructions.md`.
-- Run tests with a single command:
-  ```bash
-  uv run pytest
-  ```
-- Testing standards (traceability, coverage, integrity, mutation) are defined in `engineering.instructions.md` and are not restated here.
+Project tools are declared in the dev dependency group of `pyproject.toml`; **never install them individually or globally**.
+
+```bash
+# uv (once per machine, only if `uv --version` fails)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+# project dependencies and dev tools (ruff, ty, pytest, pytest-cov, hypothesis, mutmut, diff-cover, commitizen, ...)
+uv sync
+# OpenSpec CLI (requires Node >= 20.19)
+npm install -g @fission-ai/openspec@latest
+```
+
+- Check the core Python tools with `.agents/skills/engineering/scripts/doctor.sh` (fails on a missing tool).
+- Repo tools for docs and versioning: `just` (`just --version`) and `quarto` (`quarto --version`, required for `just docs-build`).
+- If a tool is missing, run the step above; ask before installing anything not listed here.
+
+---
+
+## Verification
+
+Run verification scripts from the repository root:
+
+| Purpose | Command |
+|---|---|
+| **Full gate (run before finishing)** | `.agents/skills/engineering/scripts/check.sh` |
+| Full gate + docs build | `DOCS_BUILD_CMD="just docs-build" .agents/skills/engineering/scripts/check.sh --docs` |
+| Spec traceability only | `.agents/skills/engineering/scripts/trace.sh` |
+| Mutation (touched domain functions only) | `.agents/skills/engineering/scripts/mutate.sh <package>.<module>.<function>` |
+| Tool versions | `.agents/skills/engineering/scripts/doctor.sh` |
+| Single steps | `uv run ruff format` · `uv run ruff check` · `uv run ty check` · `uv run pytest` · `uv run pytest --cov --cov-branch` |
+| Docs build | `just docs-build` |
+
+`check.sh` = format check → lint → ty → pytest with branch coverage → diff coverage → traceability (→ docs build with `DOCS_BUILD_CMD="just docs-build"` and `--docs`). Mutation is run separately on the touched domain logic.
+
+### Before you finish
+
+1. Walk through the **After** section of the skill checklist.
+2. `check.sh` passes with no failed step.
+3. Mutation run done on touched domain logic; surviving mutants fixed or justified.
+4. Docs updated in the same change (next section).
+5. Final report: what changed, assumptions made ("Assumptions to validate"), `TODO(why)` items, surviving mutants, anything not done or not run.
 
 ---
 
 ## As-built documentation (`docs/`)
 
-The documentation in `docs/` is the as-built source of truth. It is a Quarto website, published to GitLab
-Pages (https://lumiassist-fa9-6ef9c4.gitlab.io/) by the manual `publish-docs-site` job (`.gitlab/jobs/15-publish-docs.yml`): run on `main` it publishes the
-site, run on any other branch it publishes a preview under `https://lumiassist-fa9-6ef9c4.gitlab.io/<branch-slug>/`. **Updating it is part of
-the change, not a follow-up:** include the documentation update in the same merge request as the code.
+`docs/` is the as-built source of truth: a Quarto website published to GitLab Pages (https://lumiassist-fa9-6ef9c4.gitlab.io/) by the manual `publish-docs-site` job (`.gitlab/jobs/15-publish-docs.yml`): on `main` it publishes the site, on other branches a preview under `https://lumiassist-fa9-6ef9c4.gitlab.io/<branch-slug>/`. **Updating it is part of the change**, in the same merge request.
 
-- Update the docs whenever you change behaviour they describe, in particular:
-  - adding, removing or renaming a tool or sub-agent → `docs/tools/` (regenerate the catalogues with the
-    scripts in `.agents/skills/update-as-built-docs/scripts/`) and `docs/applications/control-tower.qmd`;
-  - architecture, request flow or infrastructure → `docs/architecture.qmd`;
-  - authentication, authorization or data handling → `docs/security.qmd`;
-  - build, CI/CD or deployment → `docs/build/`.
-- For a larger sync, follow the `update-as-built-docs` skill (`.agents/skills/update-as-built-docs/SKILL.md`).
-  Do not invent rationale: ask for the "why" behind architectural and security decisions.
-- Pages are `.qmd` files with a `title` in their front matter (no top-level `#` heading). Register new pages
-  in the navbar in `docs/_quarto.yml`.
-- Link to other pages with relative `.qmd` links. Link to code outside `docs/` with a GitLab URL
-  (`https://gitlab.com/luminusbe/luminusbe-neo/retail-ai/lumiassist_fa9/-/blob/main/<path>`): relative links
-  that leave `docs/` break on GitLab Pages.
-- The API reference ("Technical Docs") is generated from docstrings by quartodoc; when you add a module that
-  should appear in it, list it under `quartodoc.sections` in `docs/_quarto.yml`.
-- Check that the site still builds before pushing: `just docs-build` (or run its two commands).
+- Update docs when you change behaviour they describe:
+  - add/remove/rename a tool or sub-agent → `docs/tools/` (regenerate catalogues with `.agents/skills/update-as-built-docs/scripts/`) and `docs/applications/control-tower.qmd`;
+  - architecture, request flow, infrastructure → `docs/architecture.qmd`;
+  - authentication, authorization, data handling → `docs/security.qmd`;
+  - build, CI/CD, deployment → `docs/build/`.
+- Larger sync: follow the `update-as-built-docs` skill (`.agents/skills/update-as-built-docs/SKILL.md`).
+- Never invent rationale: interactive → ask for the "why"; autonomous → write `TODO(why): <question>` in the page and list it in the final report.
+- Pages are `.qmd` with a `title` in front matter (no top-level `#`). Register new pages in the navbar in `docs/_quarto.yml`.
+- Link other pages with relative `.qmd` links; link code outside `docs/` with a GitLab URL (`https://gitlab.com/luminusbe/luminusbe-neo/retail-ai/lumiassist_fa9/-/blob/main/<path>`), since relative links leaving `docs/` break on Pages.
+- The API reference is generated from docstrings by quartodoc; list new modules under `quartodoc.sections` in `docs/_quarto.yml`.
+- Verify the site builds before pushing: `just docs-build`.
 
 ---
 
-## Managing Dependencies
+## Boundaries
 
-- This project uses **uv** as the package manager.
-- Add runtime packages with `uv add <package>`.
-- Add development tooling with the `--dev` flag, e.g. `uv add --dev ruff ty pytest`.
+Local file edits and running local verification scripts/tests are allowed without asking.
+
+### Ask before
+
+Interactive mode: stop and ask. Autonomous mode: do not do it; mention it in the final report.
+
+- deleting files or code outside the scope of the task;
+- schema or data migrations;
+- modifying CI configuration (`.gitlab/`);
+- adding a runtime dependency (`uv add <package>` without `--dev`);
+- calling external services or networks not already used by the project;
+- creating git commits (unless explicitly requested by the task **and** a valid Jira ticket is known);
+- running `just bump` (versioning/tagging — it stashes uncommitted changes, fetches tags, commits, and tags);
+- opening or updating a merge request, or pushing.
+
+### Never
+
+- commit, log or print secrets or credentials; hard-code environment-specific values;
+- `git push --force`, or rewrite history that has been pushed;
+- bypass git hooks (`--no-verify`), including `commit-msg`;
+- edit `uv.lock` by hand (use `uv`);
+- weaken, skip or delete a test to make an implementation pass (see Test integrity);
+- silence a lint or type diagnostic globally (a targeted suppression needs the rule code and a one-line reason);
+- invent rationale, requirements or feature flags that the spec does not state.
 
 ---
 
-## Commit Messages
+## Managing dependencies
 
-- Every agent-created commit must match the message produced by `uv run cz commit`.
-  Since agents cannot answer its interactive prompts, construct the equivalent message
-  and commit non-interactively; do not use a different commit-message format.
-- Format the header as `<type>(<scope>): <JIRA-TICKET> -- <short imperative summary>`.
-  Use one of the types offered by the configured
-  prompt: `fix`, `feat`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, or `ci`.
-- Before committing, ask the user for the JIRA ticket; default to `LUMI-12461` if not provided. Do not copy
-  explanatory text from the Jira prompt into the commit subject.
-- Keep the summary short, imperative, lowercase, and without a trailing period. Add a
-  body or footer only when useful, using Conventional Commit blank-line separation.
-  Mark breaking changes using the configured Conventional Commit syntax.
-- Before committing, validate the complete message with
-  `uv run cz check --message "<commit message>"`. Never bypass the `commit-msg` hook.
+- This project uses **uv**. Never edit `uv.lock` by hand.
+- Runtime package: `uv add <package>` (ask first, see Boundaries).
+- Dev tool: `uv add --dev <package>`, e.g. `uv add --dev ruff ty pytest pytest-cov hypothesis mutmut diff-cover commitizen`.
+
+---
+
+## Commit messages
+
+- Only create git commits when requested/authorized by the task **and** a valid Jira ticket is known (see Boundaries).
+- Every agent-created commit must match what `uv run cz commit` would produce. Agents cannot answer its prompts: build the equivalent message and commit non-interactively.
+- Header: `<type>(<scope>): <JIRA-TICKET> -- <short imperative summary>`, type one of `fix, feat, docs, style, refactor, perf, test, build, ci`.
+- **JIRA ticket**, first match wins: (1) given in the user's request; (2) inferred from the current branch name (`[A-Z]+-[0-9]+`); (3) otherwise **ask the user** — never invent or fall back to a hard-coded ticket. In autonomous mode with no ticket available, do **not** commit: leave changes in the working tree and note it in the final report. Never copy explanatory text from the Jira prompt into the subject.
+- Summary: short, imperative, lowercase, no trailing period. Body/footer only when useful (blank-line separated). Mark breaking changes with the configured Conventional Commit syntax.
+- Validate before committing: `uv run cz check --message "<commit message>"`. Never bypass the `commit-msg` hook.
 
 ---
 
 ## Versioning (required before opening or updating a merge request)
 
-- CI (`.gitlab/scripts/version_check.sh`) fails any MR whose `pyproject.toml` version is not strictly
-  greater than the one on `main`. Bump the version once your changes are committed, before pushing the branch:
+- Always ask before running `just bump` (see Boundaries).
+- CI (`.gitlab/scripts/version_check.sh`) fails any MR whose `pyproject.toml` version is not strictly greater than the one on `main`. Bump once your changes are committed, before pushing:
   ```bash
   just bump          # rc mode (default): e.g. 0.15.2-rc.12 -> 0.15.2-rc.13
   ```
-- Use `just bump` (rc) for regular feature/fix MRs. `just bump release` is only for preparing a production release.
-- Preview with `just bump --dry`. The recipe stashes uncommitted changes, fetches tags from `origin`, runs commitizen (which commits
-  the bump to `pyproject.toml`, `uv.lock` and `CHANGELOG.md` and creates a local tag), then restores the stash.
-- If `main` moved since you branched, rebase/merge `main` first, then bump, so the new version is above `main`'s.
+- `just bump` (rc) for regular feature/fix MRs; `just bump release` only for preparing a production release. Preview with `just bump --dry`. The recipe stashes uncommitted changes, fetches tags from `origin`, runs commitizen (commits the bump to `pyproject.toml`, `uv.lock` and `CHANGELOG.md`, creates a local tag), then restores the stash.
+- If `main` moved since you branched, rebase/merge `main` first, then bump. If a bump commit already exists, undo it first (drop that commit and delete its local tag), then re-run `just bump`.
+- Do not push unless the user asks you to.

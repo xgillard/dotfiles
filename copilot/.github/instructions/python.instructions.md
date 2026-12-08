@@ -1,17 +1,16 @@
 ---
 description: Python code style and engineering guidelines for this project.
 applyTo: "**/*.py"
+paths:
+  - "**/*.py"
 ---
-
-## Purpose
-
-These guidelines define how Python code is written, structured, and reviewed in this project. They exist to make the codebase predictable: anyone opening a module should immediately see what is validated, where boundaries are, and what is pure logic. Rules marked with **must** are enforced in review and by tooling; **prefer** marks strong defaults that can be deviated from with justification.
 
 ## Tooling
 
-- Formatting and linting: **ruff** (`ruff format`, `ruff check`), with rule groups E, F, I, UP, B, SIM, TCH.
-- Type checking: **mypy** — strict mode wherever feasible. Every module must pass.
+- Formatting and linting: **ruff** (`ruff format`, `ruff check`), with rule groups E, F, I, UP, B, SIM, TC, PTH, DTZ, ASYNC, BLE, S.
+- Type checking: **ty** (`uv run ty check`). Every module must pass. If a genuine `ty` false positive occurs (e.g. on Pydantic v2 or Polars internals), keep the accurate type annotation and isolate the workaround with a targeted suppression citing the `ty` rule/reason rather than weakening the type to `Any`.
 - Follow PEP8 as baseline; the tools above are the authoritative interpretation.
+- `# noqa` and `# type: ignore` are allowed only with the specific rule code and a one-line reason (e.g. `# noqa: S101 — assert in test helper`). Blanket suppressions are forbidden.
 
 ## Imports
 
@@ -24,24 +23,24 @@ These guidelines define how Python code is written, structured, and reviewed in 
 - **snake_case** for functions, variables, and modules.
 - **PascalCase** for classes.
 - Use intention-revealing names; avoid abbreviations that obscure meaning.
-- Keep functions short, explicit, and focused on one responsibility.
+- Keep functions explicit and focused on one responsibility.
 - Prefer pure functions (no hidden I/O or global state) wherever possible.
 - Avoid deep nesting; use early returns.
-- Keep the codebase lean: aggressively remove dead code, avoid duplication, and do not introduce complexity that does not earn its place.
+- Keep the codebase lean: within the scope of your change (the files and functions you touch), remove dead code, avoid duplication, and do not introduce complexity that does not earn its place. Do not delete or refactor code outside that scope; report it instead.
 
 ## Typing
 
 Typing is the primary way we express intent, not just a checker-appeasing formality.
 
 - Add type hints to **all** functions and methods, including private ones.
-- Do not annotate local variables unless they are class attributes.
-- Pick one optional-type style and use it consistently: `Optional[T]` or `T | None`.
+- Annotate local variables only when inference fails or is too wide (e.g. `items: list[Order] = []`); class attributes are always annotated.
+- Write optional types as `T | None`; do not use `Optional[T]`.
 - Prefer `Sequence` over `List`, and `Mapping` over `Dict`, unless mutability is genuinely required.
 - Use narrow, intent-revealing types:
   - `Enum` for fixed sets of values.
   - For closed sets of string values that must be accepted as-is, use `StrEnum` when the set carries domain meaning or recurs across modules, or `Literal[...]` for a lightweight constraint at a single boundary (e.g. an API parameter that accepts only "asc" | "desc").
 - Define **intent-revealing type aliases** for input and output types when the intent is not trivially clear from the surrounding context (e.g. `ScenarioId = NewType("ScenarioId", str)`, `Transcript = Sequence[Turn]`), and use the alias everywhere that type appears.
-- No `dict[str, Any]` in signatures or type definitions. If a type expressing a concept or intent is missing, define it.
+- No `dict[str, Any]` or `Mapping[str, Any]` in signatures or type definitions. If a type expressing a concept or intent is missing, define it.
 - Avoid `Any` unless strictly necessary.
 
 ## Data Models & Validation
@@ -70,8 +69,24 @@ Exposing a tool to an LLM or an agent is a special kind of boundary — the mirr
 ## Errors & Logging
 
 - Raise descriptive custom exceptions when a failure has domain meaning; fail fast and surface clear error messages to callers.
-- Do not use `print()` for diagnostics. Use one consistent logging approach repo-wide: **loguru** or stdlib `logging`.
-- Log in a structured, leveled manner (`debug`, `info`, `warning`, `error`).
+- Never use a bare `except:` or `except Exception:`, except at a top-level boundary that logs and re-raises or converts the error. When translating an exception, chain it: `raise DomainError(...) from err`.
+- Do not use `print()` for diagnostics. Use the standard library `logging` module repo-wide (no other logging library).
+- Log in a structured, leveled manner (`debug`, `info`, `warning`, `error`): use lazy `%s` message formatting (not f-strings) and pass structured fields via `extra={...}`.
+- Never use `eval`, `exec`, or `subprocess` with `shell=True`.
+
+## Async
+
+- Do not block the event loop: no blocking I/O or `time.sleep` inside `async def`; use async clients or `asyncio.to_thread`.
+- Keep a reference to every task you create and handle its exceptions; no fire-and-forget.
+
+## Calls to LLMs and external services
+
+- Every call to an LLM or external service has an explicit **timeout** and a bounded **retry** policy (exponential backoff, a maximum number of attempts, only on retryable errors). Never retry indefinitely.
+
+## Files and dates
+
+- Use `pathlib.Path` rather than `os.path`.
+- Datetimes are **timezone-aware** (UTC by default); never use naive `datetime.now()` / `utcnow()`.
 
 ## Dependency Injection & Architecture
 
@@ -88,20 +103,19 @@ Exposing a tool to an LLM or an agent is a special kind of boundary — the mirr
 
 ## Documentation
 
-All docstrings use **Google style**.
+All docstrings use **Google style**. Do **not** repeat parameter or return types in docstrings — types live in annotations (verified by `ty` and read by doc generators), so duplicating them creates drift.
 
 - Modules: give a high-level overview of purpose, key classes, and functions.
 - Classes: document purpose, expected usage, and important invariants. Do **not** list methods or private attributes.
-- Functions and methods (including private): document intent, usage, parameters, return values, and raised exceptions; add examples when useful. For each parameter, document its name, type, and meaning; for returns, the type and meaning; for exceptions, the conditions under which they are raised.
+- Public functions and methods (and non-trivial private helpers): document intent, usage, parameters (name and meaning), return value (meaning), and raised exceptions (conditions); add examples when useful.
 - Exception: tool docstrings follow the conventions of the LLM & Agent Tools section, not this one.
 
 ## Testing Conventions
 
-Engineering-level testing standards (spec-driven properties, hypothesis, coverage, mutation testing, and the test-integrity rules — never weaken a test to make an implementation pass) are defined in `engineering.instructions.md` and apply here unchanged. This section covers only the Python-facing conventions.
-
 - Tests are **pytest**; property tests use **hypothesis**; run everything with `uv run pytest`.
-- Name property tests `prop_[requirement-id]_[rule]` and state the rule in plain language in a docstring or comment.
+- Name property tests `test_prop_req_<domain>_<number>_<rule>` (hyphens in `<domain>` become underscores) and state the rule in plain language in a docstring or comment.
+- Use Hypothesis profiles (`dev` for fast local iteration, `ci` for exhaustive runs) rather than shrinking strategies or lowering `max_examples` inside individual tests.
 - Preserve hypothesis falsifying examples with `@example` so regressions stay reproducible.
-- Example-based tests must justify their existence with a one-line comment explaining why a property was not suitable.
+- Example-based, contract, and integration tests that cover a requirement carry `# covers: REQ-<DOMAIN>-<NUMBER> — <why>` on or inside the test function.
 - Prefer protocol-typed fakes over inheritance-based test doubles; pass them through the same injected seams used in production code.
-- Use `coverage.py` in branch mode for the 100%-on-spec-defined-behavior target; annotate justified gaps with `# pragma: no cover` plus a one-line reason.
+- Use `coverage.py` in branch mode per the coverage rules in the `engineering` skill; annotate unreachable-by-design gaps with `# pragma: no cover` plus a one-line reason.
